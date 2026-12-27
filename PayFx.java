@@ -36,7 +36,7 @@ public class PayFx implements ClientModInitializer {
         Shades.register();
         // Proof in chat that the mod is installed.
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
-            if (client.player != null) client.player.sendSystemMessage(Component.literal("PayFX 2 loaded. Type !pay 5m Steve to test."));
+            if (client.player != null) client.player.sendSystemMessage(Component.literal("PayFX 3 loaded. Type !pay 5m Steve to test."));
         }));
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             String line = message.getString().replaceAll("\u00a7.", "").trim();
@@ -81,7 +81,23 @@ public class PayFx implements ClientModInitializer {
         queue.add(new Pay(amount, name, head));
     }
 
-    static int tier(double a) { return a >= 1e9 ? 4 : a >= 1e6 ? 3 : a >= 1e5 ? 2 : a >= 1e3 ? 1 : 0; }
+    record Show(double min, String title, int color, float length, float headSize) {}
+    static final Show[] SHOWS = {
+        new Show(0, "", 0xFF7CFF7C, 2, 1.5f), new Show(1e3, "", 0xFFFFD447, 3, 2.5f),
+        new Show(1e5, "GOLD RAIN", 0xFFFFC83C, 4, 4), new Show(2e5, "DIAMOND FOUNTAIN", 0xFF55FFFF, 4.5f, 4.3f),
+        new Show(3e5, "EMERALD TORNADO", 0xFF40FF70, 5, 4.6f), new Show(4e5, "IN ORBIT", 0xFFB070FF, 5, 4.9f),
+        new Show(5e5, "HALF A MILLI", 0xFFFF70C0, 5.5f, 5.2f), new Show(9e5, "ON FIRE", 0xFFFF7020, 6, 5.5f),
+        new Show(1e6, "MILLIONAIRE", 0xFFFFD447, 6.5f, 6), new Show(2e6, "DOUBLE TROUBLE", 0xFF60A0FF, 7, 6.2f),
+        new Show(3e7, "SHADES STORM", 0xFFE0E0FF, 7.5f, 6.5f), new Show(9e7, "THUNDER MONEY", 0xFFFFFF60, 8, 6.8f),
+        new Show(1e8, "SPOTLIGHT", 0xFFFFFFFF, 8.5f, 7), new Show(2e8, "SHOCKWAVE", 0xFF40E0FF, 9, 7.4f),
+        new Show(1e9, "BILLIONAIRE", 0xFFFF3030, 10, 8), new Show(2e9, "HEAD ARMY", 0xFFFF40FF, 11, 8.5f),
+        new Show(1e10, "GOD OF MONEY", 0xFFFFD447, 14, 10)};
+
+    static int tier(double a) {
+        int i = SHOWS.length - 1;
+        while (i > 0 && a < SHOWS[i].min()) i--;
+        return i;
+    }
 
     void draw(GuiGraphicsExtractor g) {
         long time = System.currentTimeMillis();
@@ -91,80 +107,173 @@ public class PayFx implements ClientModInitializer {
             start = time;
             stage = 0;
         }
-        int tier = tier(now.amount);
+        int n = tier(now.amount);
+        Show show = SHOWS[n];
         float t = (time - start) / 1000f;
-        float length = new float[]{2, 3, 4, 5, 10}[tier];
-        if (t > length) { now = null; return; }
-        sounds(tier, t);
+        if (t > show.length()) { now = null; return; }
+        sounds(n, t);
 
-        int w = g.guiWidth(), h = g.guiHeight();
+        int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, cy = (int) (h * 0.45f);
         Random r = new Random(7);
         g.pose().pushMatrix();
-        if (tier == 4 && !calm && t > 1) g.pose().translate((float) Math.sin(t * 61) * 4, (float) Math.cos(t * 47) * 4);
+        if (n >= 14 && !calm && t > 1) g.pose().translate((float) Math.sin(t * 61) * (n - 12), (float) Math.cos(t * 47) * (n - 12));
 
-        if (tier == 4) g.fill(-10, -10, w + 10, h + 10, t < 1 ? 0xFF000000 : 0xB0000000);
-        else if (tier == 3) g.fill(0, 0, w, h, 0x80000000);
-        else if (tier == 2 && t < 0.6f) g.fill(0, 0, w, h, 0x60FFC83C);
+        if (n >= 14) g.fill(-10, -10, w + 10, h + 10, t < 1 ? 0xFF000000 : 0xC0000000);
+        else if (n >= 8) g.fill(0, 0, w, h, 0x80000000);
+        if (n == 16 && t > 1) g.fill(0, 0, w, h, rainbow(t / 6) & 0x40FFFFFF);
 
-        // falling money
-        int bills = new int[]{8, 60, 80, 120, 300}[tier];
-        if (tier < 4 || t > 3) for (int i = 0; i < bills; i++) {
-            int x = tier == 0 ? w / 2 - 90 + r.nextInt(180) : r.nextInt(w);
-            float speed = 60 + r.nextInt(120);
-            int y = tier == 0 ? h - 45 - (int) (Math.abs(Math.sin(t * 4 + i)) * 20)
-                    : (int) ((r.nextInt(h) + t * speed) % h);
-            g.fill(x, y, x + 9, y + 5, tier == 0 ? 0xFFFFC83C : 0xFF2E9E4F);
-            g.fill(x + 3, y + 1, x + 6, y + 4, 0xFFC8F5C0);
-        }
-
-        // fireworks
-        if (tier >= 3 && t > (tier == 4 ? 3 : 0.5f)) for (int f = 0; f < (tier == 4 ? 9 : 4); f++) {
-            float age = (t + f * 0.37f) % 1.4f;
-            int cx = 20 + r.nextInt(Math.max(1, w - 40)), cy = 20 + r.nextInt(Math.max(1, h / 2));
-            int color = rainbow(f / 9f);
-            for (int i = 0; i < 24; i++) {
-                double a = i * Math.PI / 12;
-                int x = cx + (int) (Math.cos(a) * age * 55), y = cy + (int) (Math.sin(a) * age * 55 + age * age * 15);
-                g.fill(x, y, x + 3, y + 3, color);
+        switch (n) {
+            case 0, 1 -> rain(g, Items.GOLD_NUGGET, n == 0 ? 8 : 40, t, w, h, 1);
+            case 2 -> rain(g, Items.GOLD_INGOT, 60, t, w, h, 1.3f);
+            case 3 -> {
+                for (int i = 0; i < 60; i++) {
+                    float age = (t + i * 0.05f) % 2;
+                    icon(g, Items.DIAMOND, cx + (r.nextFloat() - 0.5f) * w * age / 2, h - age * h * 1.1f + age * age * h * 0.5f, 1.4f);
+                }
+            }
+            case 4 -> {
+                for (int i = 0; i < 80; i++) {
+                    float up = (t * 0.5f + i / 80f) % 1, turn = t * 5 + i * 0.5f;
+                    icon(g, Items.EMERALD, cx + (float) Math.cos(turn) * (20 + up * w * 0.4f), h - up * h + (float) Math.sin(turn) * 10, 1.3f);
+                }
+            }
+            case 5 -> {
+                for (int i = 0; i < 36; i++) {
+                    double turn = t * 2 + i * Math.PI / 12;
+                    float ring = 70 + (i / 12) * 30;
+                    icon(g, Items.AMETHYST_SHARD, cx + (float) Math.cos(turn) * ring * 1.5f, cy + (float) Math.sin(turn) * ring * 0.7f, 1.5f);
+                }
+            }
+            case 6 -> {
+                for (int i = 0; i < 90; i++) {
+                    float age = (t + i * 0.03f) % 1.5f, x = age * w * (0.3f + r.nextFloat() * 0.3f);
+                    icon(g, Items.EMERALD_BLOCK, i % 2 == 0 ? x : w - x, h - age * h * (0.5f + r.nextFloat()) + age * age * h * 0.4f, 1.2f);
+                }
+            }
+            case 7 -> {
+                for (int i = 0; i < 200; i++) {
+                    float up = (t * (0.4f + r.nextFloat()) + r.nextFloat()) % 1;
+                    int x = r.nextInt(w), y = (int) (h - up * h * 0.7f), size = (int) (10 * (1 - up)) + 2;
+                    g.fill(x, y, x + size, y + size, up < 0.3f ? 0xFFFFE040 : up < 0.6f ? 0xFFFF7020 : 0xA0C02010);
+                }
+            }
+            case 8 -> { rain(g, Items.GOLD_BLOCK, 60, t, w, h, 1.5f); fireworks(g, 5, t, w, h); }
+            case 9 -> { rain(g, Items.DIAMOND_BLOCK, 70, t, w, h, 1.5f); fireworks(g, 7, t, w, h); }
+            case 10 -> {
+                for (int i = 0; i < 45; i++) glasses(g, r.nextInt(w), (int) ((r.nextInt(h) + t * (80 + r.nextInt(140))) % (h + 40)) - 20, 8 + r.nextInt(30));
+            }
+            case 11 -> {
+                rain(g, Items.GOLD_INGOT, 100, t, w, h, 1.5f);
+                Random bolt = new Random((long) (t * 4));
+                for (int i = 0; i < 4; i++) {
+                    int x = bolt.nextInt(w);
+                    for (int y = 0; y < h; y += 6) {
+                        x += bolt.nextInt(17) - 8;
+                        g.fill(x, y, x + 4, y + 7, 0xFFFFFF90);
+                    }
+                }
+            }
+            case 12 -> {
+                for (int i = 0; i < 6; i++) {
+                    g.pose().pushMatrix();
+                    g.pose().translate(w * i / 5f, h + 10);
+                    g.pose().rotate((float) Math.sin(t * 1.5f + i) * 0.7f);
+                    g.fill(-14, -h * 2, 14, 0, rainbow(i / 6f) & 0x60FFFFFF);
+                    g.pose().popMatrix();
+                }
+                rain(g, Items.NETHER_STAR, 70, t, w, h, 1.5f);
+            }
+            case 13 -> {
+                for (int ring = 0; ring < 6; ring++) {
+                    float size = ((t * 0.8f + ring / 6f) % 1) * w * 0.7f;
+                    for (int i = 0; i < 90; i++) {
+                        int x = cx + (int) (Math.cos(i * Math.PI / 45) * size), y = cy + (int) (Math.sin(i * Math.PI / 45) * size);
+                        g.fill(x, y, x + 5, y + 5, 0xD040E0FF);
+                    }
+                }
+                fireworks(g, 8, t, w, h);
+            }
+            default -> {
+                if (t > 3) {
+                    rain(g, Items.GOLD_BLOCK, n == 16 ? 200 : 100, t, w, h, 1.8f);
+                    fireworks(g, n == 16 ? 16 : 9, t, w, h);
+                }
+                if (n >= 15) for (int i = 0; i < 30; i++) {
+                    float y = h - 20 - Math.abs((float) Math.sin(t * 3 + i)) * h * 0.4f;
+                    head(g, (i % 15 + 0.5f) * w / 15f, i < 15 ? y : h - y, 2);
+                }
+                if (n == 16) for (int i = 0; i < 30; i++) glasses(g, r.nextInt(w), (int) ((r.nextInt(h) + t * 120) % h), 20 + r.nextInt(30));
             }
         }
 
-        if (tier == 0) {
-            head(g, w / 2f, h - 80, 1.5f);
-            label(g, now.name + "  +" + money(now.amount), w / 2f, h - 65, 1, 0xFF7CFF7C);
+        if (n == 0) {
+            head(g, cx, h - 80, 1.5f);
+            label(g, now.name + "  +" + money(now.amount), cx, h - 65, 1, show.color());
         } else {
-            // head slams in; for 1B it waits out the blackout
-            float in = Math.clamp((t - (tier == 4 ? 1 : 0)) * 3, 0f, 1f);
-            float size = new float[]{0, 2.5f, 4, 5, 7}[tier] * in * (tier == 4 ? 1 + (1 - in) * 3 : 1);
-            float hy = tier == 1 ? h * 0.25f : h * 0.42f;
-            if (tier == 4 && t > 1.3f) cracks(g, w / 2, (int) hy);
+            float wait = n >= 14 ? 1 : 0;
+            float in = Math.clamp((t - wait) * 3, 0f, 1f);
+            float size = Math.min(show.headSize(), h / 40f) * in * (n >= 14 ? 1 + (1 - in) * 3 : 1);
+            float hy = n == 1 ? h * 0.25f : cy;
+            if (n >= 14 && t > 1.3f) cracks(g, cx, cy);
             if (in > 0) {
-                head(g, w / 2f, hy, size);
-                if (tier >= 3) {
-                    float drop = Math.clamp((t - (tier == 4 ? 2 : 0.8f)) * 1.5f, 0f, 1f);
-                    glasses(g, w / 2, (int) (-40 + (hy + 40) * drop), (int) (size * 6));
+                head(g, cx, hy, size);
+                if (n >= 8) {
+                    float drop = Math.clamp((t - wait - 0.8f) * 1.5f, 0f, 1f);
+                    glasses(g, cx, (int) (-40 + (hy + 40) * drop), (int) (size * 6));
                 }
+                if (n == 9) {
+                    head(g, w * 0.18f, hy, size * 0.6f);
+                    head(g, w * 0.82f, hy, size * 0.6f);
+                }
+                float big = n >= 14 ? 3 : 2;
                 float below = hy + size * 9 + 4;
-                int nameColor = tier == 4 ? rainbow(t) : 0xFFFFFFFF;
-                label(g, now.name, w / 2f, below, tier == 4 ? 3 : 2, nameColor);
-                double shown = tier >= 2 ? now.amount * Math.clamp((t - (tier == 4 ? 2 : 0)) / (tier == 4 ? 3f : 1.5f), 0f, 1f) : now.amount;
-                label(g, "+" + money(shown), w / 2f, below + (tier == 4 ? 30 : 22), tier == 4 ? 3 : 2, 0xFFFFD447);
+                if (n >= 2) label(g, show.title(), cx, Math.max(6, hy - size * 9 - big * 12), big + 0.5f, n == 16 ? rainbow(t / 3) : show.color());
+                label(g, now.name, cx, below, big, n >= 14 ? rainbow(t / 3) : 0xFFFFFFFF);
+                double shown = n >= 2 ? now.amount * Math.clamp((t - wait) / (n >= 14 ? 4f : 1.5f), 0f, 1f) : now.amount;
+                label(g, "+" + money(shown), cx, below + big * 11, big, show.color());
             }
         }
         g.pose().popMatrix();
     }
 
-    void sounds(int tier, float t) {
+    static void icon(GuiGraphicsExtractor g, net.minecraft.world.item.Item item, float x, float y, float scale) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.item(new ItemStack(item), -8, -8);
+        g.pose().popMatrix();
+    }
+
+    static void rain(GuiGraphicsExtractor g, net.minecraft.world.item.Item item, int count, float t, int w, int h, float scale) {
+        Random r = new Random(11);
+        for (int i = 0; i < count; i++) icon(g, item, r.nextInt(w), (r.nextInt(h) + t * (60 + r.nextInt(120))) % h, scale);
+    }
+
+    static void fireworks(GuiGraphicsExtractor g, int count, float t, int w, int h) {
+        Random r = new Random(5);
+        for (int f = 0; f < count; f++) {
+            float age = (t + f * 0.37f) % 1.4f;
+            int cx = 20 + r.nextInt(Math.max(1, w - 40)), cy = 20 + r.nextInt(Math.max(1, h / 2));
+            for (int i = 0; i < 24; i++) {
+                double a = i * Math.PI / 12;
+                int x = cx + (int) (Math.cos(a) * age * 55), y = cy + (int) (Math.sin(a) * age * 55 + age * age * 15);
+                g.fill(x, y, x + 3, y + 3, rainbow(f / 9f));
+            }
+        }
+    }
+
+    void sounds(int n, float t) {
         var s = Minecraft.getInstance().getSoundManager();
+        float pitch = 1.4f - n * 0.05f;
         if (stage == 0) {
             stage = 1;
-            if (tier == 4) s.play(SimpleSoundInstance.forUI(SoundEvents.WARDEN_SONIC_BOOM, 0.6f));
-            else if (tier >= 2) s.play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1f));
+            if (n >= 14) s.play(SimpleSoundInstance.forUI(SoundEvents.WARDEN_SONIC_BOOM, 0.6f));
+            else if (n >= 2) s.play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, pitch));
             else s.play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f));
-        } else if (stage == 1 && tier >= 3 && t > 1) {
+        } else if (stage == 1 && n >= 8 && t > 1) {
             stage = 2;
             s.play(SimpleSoundInstance.forUI(SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 1f));
-        } else if (stage == 2 && tier == 4 && t > 3) {
+        } else if (stage == 2 && n >= 14 && t > 3) {
             stage = 3;
             s.play(SimpleSoundInstance.forUI(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1f));
         }
